@@ -14,7 +14,7 @@
 	"dependencies": {
 		"@lucide/vue": "^1.77.0",
 		"@tanstack/vue-query": "^5.108.2",
-		"@vueuse/core": "^15.0.0",
+		"@vueuse/core": "^15.1.0",
 		"@vueuse/router": "^15.0.0",
 		"vue": "^3.5.46",
 		"vue-router": "^5.5.1"
