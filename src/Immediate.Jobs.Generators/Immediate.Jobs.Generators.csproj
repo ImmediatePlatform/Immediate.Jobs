@@ -25,6 +25,7 @@
   <!-- compile source for scriban in roslyn4.8 -->
   <ItemGroup Condition=" '$(TargetFramework)' == 'roslyn4.8' ">
 	<PackageReference Include="Scriban" PrivateAssets="all" IncludeAssets="Build" />
+	<PackageReference Include="System.Text.Json" PrivateAssets="all" />
   </ItemGroup>
 
   <PropertyGroup Condition=" '$(TargetFramework)' == 'roslyn4.8' ">
