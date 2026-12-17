@@ -20,6 +20,10 @@
     <PackageReference Include="xunit.v3.mtp-v2" />
   </ItemGroup>
   
+  <ItemGroup Label="Security Dependency" Condition=" '$(TargetFramework)' == 'net8.0' ">
+	<PackageReference Include="System.Text.Json" />
+  </ItemGroup>
+
   <ItemGroup>
 	<ProjectReference Include="../../src/Immediate.Jobs.Shared/Immediate.Jobs.Shared.csproj" />
 	<ProjectReference Include="../../src/Immediate.Jobs.Dashboard/Immediate.Jobs.Dashboard.csproj" />

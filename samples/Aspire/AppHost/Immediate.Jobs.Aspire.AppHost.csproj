@@ -1,23 +1,19 @@
-<Project Sdk="Aspire.AppHost.Sdk/17.0.0">
+<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
 	<OutputType>Exe</OutputType>
 	<TargetFrameworks>net11.0</TargetFrameworks>
 	<UserSecretsId>e7fd0b27-61fa-4dfd-9787-1e260c52b7bd</UserSecretsId>
-	<_AspireUseSdkPickBestRid>false</_AspireUseSdkPickBestRid>
   </PropertyGroup>
 
   <ItemGroup>
+	<PackageReference Include="Aspire.Hosting.AppHost" />
 	<PackageReference Include="Aspire.Hosting.PostgreSQL" />
 	<PackageReference Include="Aspire.Hosting.Dotnet" />
   </ItemGroup>
 
   <ItemGroup Label="Security Dependency">
 	<PackageReference Include="MessagePack" />
-  </ItemGroup>
-
-  <ItemGroup>
-	<ProjectReference Include="../Api/Immediate.Jobs.Aspire.Api.csproj" />
   </ItemGroup>
 
 </Project>
