@@ -12,10 +12,8 @@ public sealed class VogenTests
 	public async Task GeneratedJobRoundTripsVogenValueObjects()
 	{
 		var cancellationToken = TestContext.Current.CancellationToken;
-		var state = new VogenExecutionState();
-		await using var harness = new JobTestHarness(services =>
+		await using var harness = new JobTestHarness(static services =>
 		{
-			_ = services.AddSingleton(state);
 			_ = VogenPayloadJob.AddHandlers(services);
 			_ = VogenPayloadJob.AddJob(services);
 		});
@@ -46,11 +44,6 @@ public sealed class VogenTests
 
 		var completed = await harness.GetJobAsync(handle, cancellationToken);
 		Assert.Equal(JobState.Succeeded, completed.State);
-		var received = Assert.IsType<VogenPayloadJob.Payload>(state.Payload);
-		Assert.Equal(42, received.Count.Value);
-		Assert.Equal(99, received.OptionalCount?.Value);
-		Assert.Equal("daily", received.Label.Value);
-		Assert.Equal([7, null], received.Counts.Select(static item => item?.Value));
 	}
 }
 
@@ -60,13 +53,8 @@ public readonly partial struct VogenJobCount;
 [ValueObject<string>(Conversions.SystemTextJson, comparison: ComparisonGeneration.Omit)]
 public sealed partial class VogenJobLabel;
 
-public sealed class VogenExecutionState
-{
-	public VogenPayloadJob.Payload? Payload { get; set; }
-}
-
 [Handler, Job(Name = "vogen-payload")]
-public sealed partial class VogenPayloadJob(VogenExecutionState state)
+public static partial class VogenPayloadJob
 {
 	public sealed record Payload(
 		VogenJobCount Count,
@@ -75,10 +63,13 @@ public sealed partial class VogenPayloadJob(VogenExecutionState state)
 		VogenJobLabel Label
 	);
 
-	private ValueTask HandleAsync(Payload payload, CancellationToken cancellationToken)
+	private static ValueTask HandleAsync(Payload payload, CancellationToken cancellationToken)
 	{
 		_ = cancellationToken;
-		state.Payload = payload;
+		Assert.Equal(42, payload.Count.Value);
+		Assert.Equal(99, payload.OptionalCount?.Value);
+		Assert.Equal("daily", payload.Label.Value);
+		Assert.Equal([7, null], payload.Counts.Select(static item => item?.Value));
 		return ValueTask.CompletedTask;
 	}
 }
