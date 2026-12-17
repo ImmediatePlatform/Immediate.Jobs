@@ -74,6 +74,7 @@ public sealed class PayloadAnalyzer : DiagnosticAnalyzer
 
 		_ = PayloadValidation.CanSerializeToJson(
 			parameterType,
+			context.Compilation,
 			(error, location) => context.ReportDiagnostic(
 				Diagnostic.Create(
 					JobRequestIsNotSerializable,
@@ -96,6 +97,7 @@ public sealed class PayloadAnalyzer : DiagnosticAnalyzer
 
 		_ = PayloadValidation.CanSerializeToJson(
 			contextType,
+			context.Compilation,
 			(error, location) => context.ReportDiagnostic(
 				Diagnostic.Create(
 					JobContextIsNotSerializable,

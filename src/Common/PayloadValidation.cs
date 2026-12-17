@@ -4,10 +4,10 @@ namespace Immediate.Jobs;
 
 internal static class PayloadValidation
 {
-	public static bool CanSerializeToJson(this ITypeSymbol type, Action<string, Location?>? reportError) =>
-		Visit(type, location: null, reportError, [with(SymbolEqualityComparer.Default)]);
+	public static bool CanSerializeToJson(this ITypeSymbol type, Compilation compilation, Action<string, Location?>? reportError) =>
+		Visit(type, compilation, location: null, reportError, [with(SymbolEqualityComparer.Default)]);
 
-	private static bool Visit(ITypeSymbol type, Location? location, Action<string, Location?>? reportError, HashSet<ITypeSymbol> visited)
+	private static bool Visit(ITypeSymbol type, Compilation compilation, Location? location, Action<string, Location?>? reportError, HashSet<ITypeSymbol> visited)
 	{
 		switch (type)
 		{
@@ -18,10 +18,10 @@ internal static class PayloadValidation
 			}
 
 			case IArrayTypeSymbol { ElementType: { } elementType }:
-				return Visit(elementType, location, reportError, visited);
+				return Visit(elementType, compilation, location, reportError, visited);
 
 			case { NullableUnderlyingType: { } underlyingType }:
-				return Visit(underlyingType, location, reportError, visited);
+				return Visit(underlyingType, compilation, location, reportError, visited);
 
 			case INamedTypeSymbol
 			{
@@ -30,7 +30,7 @@ internal static class PayloadValidation
 				ContainingNamespace.IsSystemCollectionsGeneric: true,
 				TypeArguments: [{ } elementType],
 			}:
-				return Visit(elementType, location, reportError, visited);
+				return Visit(elementType, compilation, location, reportError, visited);
 
 			case INamedTypeSymbol
 			{
@@ -47,7 +47,7 @@ internal static class PayloadValidation
 						return false;
 				}
 
-				return Visit(elementType, location, reportError, visited);
+				return Visit(elementType, compilation, location, reportError, visited);
 			}
 
 			case { TypeKind: TypeKind.Interface } or INamedTypeSymbol { IsAbstract: true }:
@@ -89,13 +89,16 @@ internal static class PayloadValidation
 
 		foreach (var argument in named.TypeArguments)
 		{
-			var result = Visit(argument, argument.Locations.FirstOrDefault(), reportError, visited);
+			var result = Visit(argument, compilation, argument.Locations.FirstOrDefault(), reportError, visited);
 			if (reportError is null && !result)
 				return false;
 		}
 
 		if (!visited.Add(type))
 			return true;
+
+		if (VogenSerialization.GetJsonValueType(type, compilation) is { } valueType)
+			return Visit(valueType, compilation, location, reportError, visited);
 
 		var rootNamespace = named.RootNamespace;
 
@@ -125,7 +128,7 @@ internal static class PayloadValidation
 		{
 			var memberType = member switch { IPropertySymbol ips => ips.Type, IFieldSymbol ifs => ifs.Type, _ => null };
 
-			var result = Visit(memberType!, member.Locations.FirstOrDefault(), reportError, visited);
+			var result = Visit(memberType!, compilation, member.Locations.FirstOrDefault(), reportError, visited);
 			if (reportError is null && !result)
 				return false;
 		}
