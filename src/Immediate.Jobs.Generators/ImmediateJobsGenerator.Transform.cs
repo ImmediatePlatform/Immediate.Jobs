@@ -126,7 +126,7 @@ public sealed partial class ImmediateJobsGenerator
 			return null;
 		}
 
-		if (hasPayload && !PayloadValidation.CanSerializeToJson(parameterType, reportError: null))
+		if (hasPayload && !PayloadValidation.CanSerializeToJson(parameterType, context.SemanticModel.Compilation, reportError: null))
 			return null;
 
 		if (arguments.GetArgumentValue("Tags").GetTags() is not { } jobTags)
@@ -134,12 +134,13 @@ public sealed partial class ImmediateJobsGenerator
 
 		var extractors = attributes.GetContextExtractors().ToList();
 
-		if (extractors.Any(e => !PayloadValidation.CanSerializeToJson(e.ContextType, reportError: null)))
+		if (extractors.Any(e => !PayloadValidation.CanSerializeToJson(e.ContextType, context.SemanticModel.Compilation, reportError: null)))
 			return null;
 
 		var jsonMetadataEmitter = JsonMetadataEmitter.CreateModel(
 			parameterType,
-			extractors.Select(e => e.ContextType)
+			extractors.Select(e => e.ContextType),
+			context.SemanticModel.Compilation
 		);
 
 		var contexts = extractors

@@ -6,31 +6,40 @@ internal static class JsonMetadataEmitter
 {
 	public static JsonMetadataRenderModel CreateModel(
 		ITypeSymbol payloadType,
-		IEnumerable<ITypeSymbol> contextTypes
+		IEnumerable<ITypeSymbol> contextTypes,
+		Compilation compilation
 	)
 	{
-		var types = CollectTypes([payloadType, .. contextTypes]);
+		var types = CollectTypes([payloadType, .. contextTypes], compilation);
 
 		return new()
 		{
 			PayloadTypeName = payloadType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
-			Types = types.Select(CreateTypeModel).ToEquatableReadOnlyList(),
+			Types = types.Select((type, index) => CreateTypeModel(type, index, compilation)).ToEquatableReadOnlyList(),
 		};
 	}
 
-	private static JsonTypeRenderModel CreateTypeModel(ITypeSymbol type, int index)
+	private static JsonTypeRenderModel CreateTypeModel(ITypeSymbol type, int index, Compilation compilation)
 	{
 		var typeFullName = type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+		var converterExpression = type switch
+		{
+			{ ConverterTypeName: { } converterName } =>
+				"global::System.Text.Json.Serialization.Metadata.JsonMetadataServices." + converterName,
+			INamedTypeSymbol named when VogenSerialization.GetJsonValueType(named, compilation) is not null =>
+				$"new {typeFullName}.{VogenSerialization.GetConverterName(named)}()",
+			_ => null,
+		};
 
 		return type switch
 		{
-			{ ConverterTypeName: { } converterName } =>
+			_ when converterExpression is not null =>
 				new JsonTypeRenderModel
 				{
 					Index = index,
 					TypeName = typeFullName,
 					IsValueType = type.IsValueType,
-					ConverterName = converterName,
+					ConverterExpression = converterExpression,
 					NullableUnderlyingTypeName = null,
 					IsEnum = false,
 					UsesConfiguredConverter = false,
@@ -44,7 +53,7 @@ internal static class JsonMetadataEmitter
 					Index = index,
 					TypeName = typeFullName,
 					IsValueType = type.IsValueType,
-					ConverterName = null,
+					ConverterExpression = null,
 					NullableUnderlyingTypeName = null,
 					IsEnum = true,
 					UsesConfiguredConverter = false,
@@ -58,7 +67,7 @@ internal static class JsonMetadataEmitter
 					Index = index,
 					TypeName = typeFullName,
 					IsValueType = type.IsValueType,
-					ConverterName = null,
+					ConverterExpression = null,
 					NullableUnderlyingTypeName = nullableUnderlyingType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
 					IsEnum = false,
 					UsesConfiguredConverter = false,
@@ -72,7 +81,7 @@ internal static class JsonMetadataEmitter
 					Index = index,
 					TypeName = typeFullName,
 					IsValueType = type.IsValueType,
-					ConverterName = null,
+					ConverterExpression = null,
 					NullableUnderlyingTypeName = null,
 					IsEnum = false,
 					UsesConfiguredConverter = true,
@@ -86,7 +95,7 @@ internal static class JsonMetadataEmitter
 					Index = index,
 					TypeName = typeFullName,
 					IsValueType = type.IsValueType,
-					ConverterName = null,
+					ConverterExpression = null,
 					NullableUnderlyingTypeName = null,
 					IsEnum = false,
 					UsesConfiguredConverter = false,
@@ -100,7 +109,7 @@ internal static class JsonMetadataEmitter
 					Index = index,
 					TypeName = typeFullName,
 					IsValueType = type.IsValueType,
-					ConverterName = null,
+					ConverterExpression = null,
 					NullableUnderlyingTypeName = null,
 					IsEnum = false,
 					UsesConfiguredConverter = false,
@@ -114,7 +123,7 @@ internal static class JsonMetadataEmitter
 					Index = index,
 					TypeName = typeFullName,
 					IsValueType = type.IsValueType,
-					ConverterName = null,
+					ConverterExpression = null,
 					NullableUnderlyingTypeName = null,
 					IsEnum = false,
 					UsesConfiguredConverter = false,
@@ -329,23 +338,29 @@ internal static class JsonMetadataEmitter
 		};
 	}
 
-	private static HashSet<ITypeSymbol> CollectTypes(IEnumerable<ITypeSymbol> roots)
+	private static HashSet<ITypeSymbol> CollectTypes(IEnumerable<ITypeSymbol> roots, Compilation compilation)
 	{
 		var visited = new HashSet<ITypeSymbol>(SymbolEqualityComparer.Default);
 
 		foreach (var root in roots)
-			VisitTypeCollector(root, visited);
+			VisitTypeCollector(root, compilation, visited);
 
 		return visited;
 	}
 
-	private static void VisitTypeCollector(ITypeSymbol type, HashSet<ITypeSymbol> visited)
+	private static void VisitTypeCollector(ITypeSymbol type, Compilation compilation, HashSet<ITypeSymbol> visited)
 	{
 		if (!visited.Add(type))
 			return;
 
 		if (type.ConverterTypeName is { })
 			return;
+
+		if (VogenSerialization.GetJsonValueType(type, compilation) is { } valueType)
+		{
+			VisitTypeCollector(valueType, compilation, visited);
+			return;
+		}
 
 		if (type.RootNamespace is "NodaTime")
 			return;
@@ -355,7 +370,7 @@ internal static class JsonMetadataEmitter
 
 		if (type.NullableUnderlyingType is { } underlyingType)
 		{
-			VisitTypeCollector(underlyingType, visited);
+			VisitTypeCollector(underlyingType, compilation, visited);
 			return;
 		}
 
@@ -363,12 +378,12 @@ internal static class JsonMetadataEmitter
 		{
 			if (type is IArrayTypeSymbol array)
 			{
-				VisitTypeCollector(array.ElementType, visited);
+				VisitTypeCollector(array.ElementType, compilation, visited);
 			}
 			else if (type is INamedTypeSymbol namedCollection)
 			{
 				foreach (var argument in namedCollection.TypeArguments)
-					VisitTypeCollector(argument, visited);
+					VisitTypeCollector(argument, compilation, visited);
 			}
 
 			return;
@@ -377,7 +392,7 @@ internal static class JsonMetadataEmitter
 		if (type is INamedTypeSymbol named)
 		{
 			foreach (var member in GetMembers(named))
-				VisitTypeCollector(member.Type, visited);
+				VisitTypeCollector(member.Type, compilation, visited);
 		}
 	}
 
@@ -417,7 +432,7 @@ internal sealed record JsonTypeRenderModel
 	public required int Index { get; init; }
 	public required string TypeName { get; init; }
 	public required bool IsValueType { get; init; }
-	public required string? ConverterName { get; init; }
+	public required string? ConverterExpression { get; init; }
 	public required string? NullableUnderlyingTypeName { get; init; }
 	public required bool IsEnum { get; init; }
 	public required bool UsesConfiguredConverter { get; init; }

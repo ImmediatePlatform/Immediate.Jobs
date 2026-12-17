@@ -198,8 +198,8 @@ partial class {{ class_name }}
 
 		private global::System.Text.Json.Serialization.Metadata.JsonTypeInfo<{{ type.type_name }}> CreateTypeInfo{{ type.index }}(global::System.Text.Json.JsonSerializerOptions options)
 		{
-			{{~ if type.converter_name != null ~}}
-			var info = global::System.Text.Json.Serialization.Metadata.JsonMetadataServices.CreateValueInfo<{{ type.type_name }}>(options, global::System.Text.Json.Serialization.Metadata.JsonMetadataServices.{{ type.converter_name }});
+			{{~ if type.converter_expression != null ~}}
+			var info = global::System.Text.Json.Serialization.Metadata.JsonMetadataServices.CreateValueInfo<{{ type.type_name }}>(options, {{ type.converter_expression }});
 			{{~ else if type.nullable_underlying_type_name != null ~}}
 			var info = global::System.Text.Json.Serialization.Metadata.JsonMetadataServices.CreateValueInfo<{{ type.type_name }}>(options, global::System.Text.Json.Serialization.Metadata.JsonMetadataServices.GetNullableConverter<{{ type.nullable_underlying_type_name }}>(options));
 			{{~ else if type.is_enum ~}}
