@@ -127,6 +127,7 @@ internal sealed partial class EntityFrameworkCoreJobStorage<TContext>
 		var now = _timeProvider.GetUtcNow();
 		await ExecuteWithStrategyAsync(
 			operationCancellationToken => PurgeJobsCoreAsync(
+				now,
 				now - succeededRetention,
 				now - failedRetention,
 				operationCancellationToken
@@ -287,6 +288,7 @@ internal sealed partial class EntityFrameworkCoreJobStorage<TContext>
 	}
 
 	private async Task PurgeJobsCoreAsync(
+		DateTimeOffset now,
 		DateTimeOffset succeededBefore,
 		DateTimeOffset failedBefore,
 		CancellationToken cancellationToken
@@ -313,6 +315,9 @@ internal sealed partial class EntityFrameworkCoreJobStorage<TContext>
 
 		context.RemoveRange(jobs);
 		_ = await context.SaveChangesAsync(cancellationToken);
+		_ = await context.Set<ImmediateJobServerEntity>()
+			.Where(server => server.ExpiresAt < now)
+			.ExecuteDeleteAsync(cancellationToken);
 		await transaction.CommitAsync(cancellationToken);
 	}
 

@@ -1,6 +1,7 @@
 using System.Text.RegularExpressions;
 using DotNet.Testcontainers.Containers;
 using Immediate.Jobs.EntityFrameworkCore;
+using Immediate.Jobs.Shared.Apis;
 using Immediate.Jobs.Shared.Storage;
 using Immediate.Jobs.Testing.Storage;
 using LinqToDB;
@@ -75,6 +76,52 @@ public sealed class EntityFrameworkCoreMsSQLConformanceTests(EntityFrameworkCore
 		);
 
 		await testCase.RunAsync(fixture.Services, TestContext.Current.CancellationToken);
+	}
+
+	[Fact]
+	public async Task SingleServerHeartbeatsLeaveExpiredRowsForMaintenance()
+	{
+		var token = TestContext.Current.CancellationToken;
+		await using var fixture = await RelationalConformanceFixture.CreateAsync(
+			ConformanceDatabase.SqlServer,
+			useDistributedTopology: false,
+			container: container.SqlServer,
+			new() { Jobs = [], Batches = [], Edges = [], RecurringSchedules = [] }
+		);
+		var services = fixture.Services;
+		var clock = services.GetRequiredService<FakeTimeProvider>();
+		var storage = services.GetRequiredService<IJobStorage>();
+		var durableStorage = services.GetRequiredService<EntityFrameworkCoreJobStorage<ConformanceDbContext>>();
+		await storage.InitializeAsync(interruptActiveLeases: false, token);
+
+		var heartbeat = new JobServerSnapshot
+		{
+			WorkerId = "live",
+			LastHeartbeat = clock.GetUtcNow(),
+			ActiveWorkers = 0,
+			MaxWorkers = 1,
+			Tags = [],
+			ServerTimeout = TimeSpan.FromSeconds(10),
+		};
+		await storage.HeartbeatAsync(heartbeat with { WorkerId = "stale" }, token);
+		await storage.HeartbeatAsync(heartbeat, token);
+		clock.Advance(TimeSpan.FromSeconds(11));
+		var renewedHeartbeat = heartbeat with { LastHeartbeat = clock.GetUtcNow(), ActiveWorkers = 1 };
+		await storage.HeartbeatAsync(renewedHeartbeat, token);
+
+		await using var context = await services.GetRequiredService<IDbContextFactory<ConformanceDbContext>>().CreateDbContextAsync(token);
+		var serverIds = context.Set<ImmediateJobServerEntity>()
+			.OrderBy(server => server.WorkerId)
+			.Select(server => server.WorkerId);
+		Assert.Equal(["live", "stale"], await serverIds.ToListAsync(token));
+
+		var monitoredServer = Assert.Single((await durableStorage.GetMonitoringSnapshotAsync(token)).Servers);
+		Assert.Equal(renewedHeartbeat.WorkerId, monitoredServer.WorkerId);
+		Assert.Equal(renewedHeartbeat.LastHeartbeat, monitoredServer.LastHeartbeat);
+		Assert.Equal(renewedHeartbeat.ActiveWorkers, monitoredServer.ActiveWorkers);
+
+		await storage.PurgeJobsAsync(TimeSpan.FromDays(1), TimeSpan.FromDays(7), token);
+		Assert.Equal("live", Assert.Single(await serverIds.ToListAsync(token)));
 	}
 }
 

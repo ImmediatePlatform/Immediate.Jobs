@@ -170,6 +170,10 @@ internal sealed partial class LinqToDBJobStorage<T>
 					.DeleteAsync(cancellationToken);
 				_ = await Jobs(connection).Where(job => jobHandles.Contains(job.Id)).DeleteAsync(cancellationToken);
 			}
+
+			_ = await Servers(connection)
+				.Where(server => server.ExpiresAt < now)
+				.DeleteAsync(cancellationToken);
 		}, cancellationToken);
 	}
 

@@ -118,9 +118,6 @@ internal sealed partial class LinqToDBJobStorage<T>(
 		await using var scope = contextScope.GetScope(out var connection);
 
 		var details = JsonSerializer.Serialize(server, LinqToDBJsonSerializerContext.Default.JobServerSnapshot);
-		_ = await Servers(connection)
-			.Where(entity => entity.ExpiresAt < server.LastHeartbeat)
-			.DeleteAsync(cancellationToken);
 		var updated = await Servers(connection)
 			.Where(entity => entity.WorkerId == server.WorkerId)
 			.Set(entity => entity.LastHeartbeat, server.LastHeartbeat)

@@ -111,9 +111,6 @@ internal sealed partial class EntityFrameworkCoreJobStorage<TContext>(
 		await TaskScheduler.Yield();
 
 		await using var context = await contextFactory.CreateDbContextAsync(cancellationToken);
-		_ = await context.Set<ImmediateJobServerEntity>()
-			.Where(item => item.ExpiresAt < server.LastHeartbeat)
-			.ExecuteDeleteAsync(cancellationToken);
 		var expiresAt = server.LastHeartbeat + server.ServerTimeout;
 		var details = JsonSerializer.Serialize(server, EntityFrameworkCoreJsonSerializerContext.Default.JobServerSnapshot);
 		var updated = await context.Set<ImmediateJobServerEntity>()
