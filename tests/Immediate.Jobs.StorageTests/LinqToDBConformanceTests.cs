@@ -1,12 +1,13 @@
 using DotNet.Testcontainers.Containers;
 using Immediate.Jobs.LinqToDB;
+using Immediate.Jobs.Shared.Apis;
 using Immediate.Jobs.Shared.Storage;
 using Immediate.Jobs.Testing.Storage;
 using LinqToDB;
+using LinqToDB.Async;
 using LinqToDB.Data;
 using LinqToDB.Extensions.DependencyInjection;
 using Microsoft.Data.Sqlite;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Time.Testing;
 using Testcontainers.MsSql;
@@ -75,6 +76,47 @@ public sealed class LinqToDBMsSQLConformanceTests(LinqToDBMsSQLContainer contain
 
 		await testCase.RunAsync(fixture.Services, TestContext.Current.CancellationToken);
 	}
+
+	[Fact]
+	public async Task SingleServerHeartbeatsLeaveExpiredRowsForMaintenance()
+	{
+		var token = TestContext.Current.CancellationToken;
+		await using var fixture = await RelationalConformanceFixture.CreateAsync(
+			ConformanceDatabase.SqlServer,
+			useDistributedTopology: false,
+			container: container.SqlServer,
+			new() { Jobs = [], Batches = [], Edges = [], RecurringSchedules = [] }
+		);
+		var services = fixture.Services;
+		var clock = services.GetRequiredService<FakeTimeProvider>();
+		var storage = services.GetRequiredService<IJobStorage>();
+		var durableStorage = services.GetRequiredService<LinqToDBJobStorage<ConformanceDbContext>>();
+		await storage.InitializeAsync(interruptActiveLeases: false, token);
+
+		var heartbeat = new JobServerSnapshot
+		{
+			WorkerId = "live",
+			LastHeartbeat = clock.GetUtcNow(),
+			ActiveWorkers = 0,
+			MaxWorkers = 1,
+			Tags = [],
+			ServerTimeout = TimeSpan.FromSeconds(10),
+		};
+		await storage.HeartbeatAsync(heartbeat with { WorkerId = "stale" }, token);
+		await storage.HeartbeatAsync(heartbeat, token);
+		clock.Advance(TimeSpan.FromSeconds(11));
+		var renewedHeartbeat = heartbeat with { LastHeartbeat = clock.GetUtcNow(), ActiveWorkers = 1 };
+		await storage.HeartbeatAsync(renewedHeartbeat, token);
+
+		Assert.Equal(["live", "stale"], await fixture.GetPersistedServerIdsAsync(token));
+		var monitoredServer = Assert.Single((await durableStorage.GetMonitoringSnapshotAsync(token)).Servers);
+		Assert.Equal(renewedHeartbeat.WorkerId, monitoredServer.WorkerId);
+		Assert.Equal(renewedHeartbeat.LastHeartbeat, monitoredServer.LastHeartbeat);
+		Assert.Equal(renewedHeartbeat.ActiveWorkers, monitoredServer.ActiveWorkers);
+
+		await storage.PurgeJobsAsync(TimeSpan.FromDays(1), TimeSpan.FromDays(7), token);
+		Assert.Equal("live", Assert.Single(await fixture.GetPersistedServerIdsAsync(token)));
+	}
 }
 
 [Collection("LinqToDB-SQLite")]
@@ -121,6 +163,17 @@ file sealed class RelationalConformanceFixture(
 	];
 
 	internal IServiceProvider Services => services;
+
+	internal async Task<List<string>> GetPersistedServerIdsAsync(CancellationToken token)
+	{
+		await using var scope = services.CreateAsyncScope();
+		var context = scope.ServiceProvider.GetRequiredService<ConformanceDbContext>();
+		return await context.GetTable<ImmediateJobServerEntity>()
+			.SchemaName(schema)
+			.OrderBy(server => server.WorkerId)
+			.Select(server => server.WorkerId)
+			.ToListAsync(token);
+	}
 
 	internal static async ValueTask<RelationalConformanceFixture> CreateAsync(
 		ConformanceDatabase database,

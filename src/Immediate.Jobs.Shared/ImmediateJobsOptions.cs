@@ -104,7 +104,7 @@ public sealed partial class ImmediateJobsOptions : IValidationTarget<ImmediateJo
 	public TimeSpan BatchFailedRetention { get; set; } = TimeSpan.FromDays(7);
 
 	/// <summary>
-	/// 	How frequently terminal history is purged.
+	/// 	How frequently terminal history and expired server records in SQL storage are purged.
 	/// </summary>
 	[GreaterThan(nameof(TimeSpan.Zero))]
 	public TimeSpan PurgeInterval { get; set; } = TimeSpan.FromHours(1);
