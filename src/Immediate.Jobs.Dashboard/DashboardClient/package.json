@@ -17,7 +17,7 @@
 		"@vueuse/core": "^15.1.0",
 		"@vueuse/router": "^15.1.0",
 		"vue": "^3.5.47",
-		"vue-router": "^5.7.2"
+		"vue-router": "^5.7.6"
 	},
 	"devDependencies": {
 		"@eslint/js": "^10.0.1",
