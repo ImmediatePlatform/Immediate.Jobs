@@ -180,6 +180,7 @@ internal static class DashboardApiEndpointOperations
 		{
 			await context.Response.WriteAsync("retry: 3000\n\n", cancellationToken);
 			await context.Response.Body.FlushAsync(cancellationToken);
+			using var monitoring = await monitor.BeginMonitoringAsync(cancellationToken);
 
 			while (!cancellationToken.IsCancellationRequested)
 			{
@@ -228,6 +229,7 @@ internal static class DashboardApiEndpointOperations
 		{
 			await context.Response.WriteAsync("retry: 3000\n\n", cancellationToken);
 			await context.Response.Body.FlushAsync(cancellationToken);
+			using var monitoring = await monitor.BeginMonitoringAsync(cancellationToken);
 
 			while (!cancellationToken.IsCancellationRequested)
 			{

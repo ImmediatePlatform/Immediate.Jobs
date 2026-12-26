@@ -20,5 +20,9 @@ internal static partial class GetDashboardOverview
 		Query _,
 		JobMonitor monitor,
 		CancellationToken cancellationToken
-	) => await monitor.GetSnapshotAsync(cancellationToken);
+	)
+	{
+		using var monitoring = await monitor.BeginMonitoringAsync(cancellationToken);
+		return await monitor.GetSnapshotAsync(cancellationToken);
+	}
 }

@@ -68,8 +68,14 @@ internal sealed class ImmediateJobsRedisBuilder(IImmediateJobsStorageBuilder bui
 	public IImmediateJobsStorageBuilder UseSingleServer() =>
 		builder.UseSingleServer();
 
+	public IImmediateJobsStorageBuilder UseSingleServer(bool heartbeatWhenIdle) =>
+		builder.UseSingleServer(heartbeatWhenIdle);
+
 	public IImmediateJobsStorageBuilder UseSingleServer(Func<IServiceProvider, IJobStorage> durableStorageFactory) =>
 		builder.UseSingleServer(durableStorageFactory);
+
+	public IImmediateJobsStorageBuilder UseSingleServer(Func<IServiceProvider, IJobStorage> durableStorageFactory, bool heartbeatWhenIdle) =>
+		builder.UseSingleServer(durableStorageFactory, heartbeatWhenIdle);
 
 	public IImmediateJobsStorageBuilder UseStorage(Func<IServiceProvider, IJobStorage> factory) =>
 		builder.UseStorage(factory);

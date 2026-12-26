@@ -90,6 +90,16 @@ Selected through `ConfigureStorage(...)`:
 | `UseSingleServer()` | `SingleServerJobStorage` wrapping a durable provider | One scheduler process. Durable storage reserves definition limits and commits acquisition; the in-memory primary mirrors committed claims and handles local queries and graph state. Startup recovery restores the primary. The default when a durable provider is configured without a mode. |
 | `UseDistributed()` | the durable provider directly | Several scheduler processes coordinating through the database or Redis. |
 
+Use `UseSingleServer(heartbeatWhenIdle: false)` to publish server snapshots on demand. Heartbeats resume
+when a job starts or the dashboard in the scheduler process opens a monitoring session. The scheduler
+publishes a final idle snapshot when the last job finishes. Periodic heartbeats stop when all workers
+are idle and all dashboard sessions have closed. Job lease renewal and recovery of interrupted jobs at
+startup follow the same rules in both modes.
+
+Keep the default `UseSingleServer()` heartbeat schedule for a dashboard that reads storage from a
+separate process. Such a dashboard can read persisted server snapshots until they expire, and it cannot
+wake the scheduler's local heartbeat loop.
+
 ## Data flow
 
 ```text

@@ -21,6 +21,7 @@ public sealed partial class JobSchedulingService : BackgroundService
 {
 	private readonly IServiceScopeFactory _scopeFactory;
 	private readonly IJobStorage _storage;
+	private readonly SingleServerHeartbeatActivity? _heartbeatActivity;
 	private readonly ImmediateJobsOptions _options;
 	private readonly FairQueueOptions _fairQueueOptions;
 	private readonly TimeProvider _timeProvider;
@@ -105,6 +106,7 @@ public sealed partial class JobSchedulingService : BackgroundService
 
 		_scopeFactory = scopeFactory;
 		_storage = storage;
+		_heartbeatActivity = (storage as SingleServerJobStorage)?.HeartbeatActivity;
 		_openLeases = storage is InMemoryJobStorage ? null : new();
 		_options = options.Value;
 		_fairQueueOptions = fairQueueOptions.Value;
@@ -157,6 +159,8 @@ public sealed partial class JobSchedulingService : BackgroundService
 	{
 		// Initializing here so storage is initialized prior to any services running.
 		await InitializeAsync(cancellationToken);
+		if (_options.IsJobSchedulingServiceEnabled)
+			_heartbeatActivity?.Start();
 		await base.StartAsync(cancellationToken);
 	}
 
@@ -180,7 +184,9 @@ public sealed partial class JobSchedulingService : BackgroundService
 			)
 			.ToList();
 
-		var heartbeatLoop = RunHeartbeatLoopAsync(stoppingToken)
+		var heartbeatLoop = (_heartbeatActivity is { } activity
+			? RunOnDemandHeartbeatLoopAsync(activity, stoppingToken)
+			: RunHeartbeatLoopAsync(stoppingToken))
 			.SuppressCancellation(stoppingToken);
 
 		var pollingLoop = RunPollingLoopAsync(stoppingToken)
@@ -309,23 +315,7 @@ public sealed partial class JobSchedulingService : BackgroundService
 
 		while (!cancellationToken.IsCancellationRequested)
 		{
-			try
-			{
-				var now = _timeProvider.GetUtcNow();
-				var snapshot = TriggerHeartbeat(now);
-
-				await _storage.HeartbeatAsync(snapshot, cancellationToken);
-			}
-			catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-			{
-				return;
-			}
-#pragma warning disable CA1031 // An iteration failure must not terminate its independent scheduler loop.
-			catch (Exception ex)
-			{
-				SchedulerIterationFailed(ex, "Heartbeat");
-			}
-#pragma warning restore CA1031
+			await PublishHeartbeatAsync(Volatile.Read(ref _activeWorkers), cancellationToken);
 
 			// skip any missed triggers
 			while (nextDue < _timeProvider.GetUtcNow())
