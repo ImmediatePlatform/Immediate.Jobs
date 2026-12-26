@@ -13,7 +13,7 @@
 	<PackageVersion Include="Immediate.Validations" Version="3.10.0" />
 	<PackageVersion Include="linq2db" Version="6.6.0" />
 	<PackageVersion Include="linq2db.Extensions" Version="6.6.0" />
-	<PackageVersion Include="MessagePack" Version="3.1.12" />
+	<PackageVersion Include="MessagePack" Version="3.1.13" />
 	<PackageVersion Include="Meziantou.Framework.Scheduling" Version="4.1.11" />
 	<PackageVersion Include="Microsoft.AspNetCore.Http.Abstractions" Version="2.3.15" />
 	<PackageVersion Include="Microsoft.CodeAnalysis.Analyzers" Version="5.13.0" />
@@ -21,9 +21,9 @@
 	<PackageVersion Include="Microsoft.Testing.Extensions.CodeCoverage" Version="18.12.0" />
 	<PackageVersion Include="NodaTime" Version="3.3.7" />
 	<PackageVersion Include="NodaTime.Serialization.SystemTextJson" Version="1.4.0" />
-	<PackageVersion Include="Scriban" Version="7.6.1" />
+	<PackageVersion Include="Scriban" Version="7.7.0" />
 	<PackageVersion Include="SQLitePCLRaw.lib.e_sqlite3" Version="3.53.3" />
-	<PackageVersion Include="StackExchange.Redis" Version="3.5.15" />
+	<PackageVersion Include="StackExchange.Redis" Version="3.6.0" />
 	<PackageVersion Include="Testcontainers.MsSql" Version="4.17.0" />
 	<PackageVersion Include="Testcontainers.PostgreSql" Version="4.17.0" />
 	<PackageVersion Include="Testcontainers.Redis" Version="4.17.0" />
@@ -31,6 +31,7 @@
 	<PackageVersion Include="Verify.XunitV3" Version="33.9.4" />
 	<PackageVersion Include="Vogen" Version="8.0.7" />
 	<PackageVersion Include="xunit.v3.mtp-v2" Version="4.0.4" />
+	<PackageVersion Include="YamlDotNet" Version="18.1.2" />
   </ItemGroup>
   
   <!-- IJ.Shared dependencies -->
@@ -59,10 +60,10 @@
 	<PackageVersion Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="11.0.0" />
 	<PackageVersion Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" Version="1.22.0" />
 	<PackageVersion Include="OpenTelemetry.Extensions.Hosting" Version="1.22.0" />
-	<PackageVersion Include="OpenTelemetry.Instrumentation.AspNetCore" Version="1.21.0" />
-	<PackageVersion Include="OpenTelemetry.Instrumentation.Http" Version="1.21.0" />
-	<PackageVersion Include="OpenTelemetry.Instrumentation.Runtime" Version="1.21.0" />
-	<PackageVersion Include="Scalar.AspNetCore" Version="3.5.2" />
+	<PackageVersion Include="OpenTelemetry.Instrumentation.AspNetCore" Version="1.22.0" />
+	<PackageVersion Include="OpenTelemetry.Instrumentation.Http" Version="1.22.0" />
+	<PackageVersion Include="OpenTelemetry.Instrumentation.Runtime" Version="1.22.0" />
+	<PackageVersion Include="Scalar.AspNetCore" Version="3.6.0" />
 	<PackageVersion Include="Swashbuckle.AspNetCore" Version="11.0.1" />
 	<PackageVersion Include="System.Security.Cryptography.Pkcs" Version="$(Net11PackageVersion)" />
   </ItemGroup>
@@ -87,10 +88,10 @@
 	<PackageVersion Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.4" />
 	<PackageVersion Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" Version="1.22.0" />
 	<PackageVersion Include="OpenTelemetry.Extensions.Hosting" Version="1.22.0" />
-	<PackageVersion Include="OpenTelemetry.Instrumentation.AspNetCore" Version="1.21.0" />
-	<PackageVersion Include="OpenTelemetry.Instrumentation.Http" Version="1.21.0" />
-	<PackageVersion Include="OpenTelemetry.Instrumentation.Runtime" Version="1.21.0" />
-	<PackageVersion Include="Scalar.AspNetCore" Version="3.5.2" />
+	<PackageVersion Include="OpenTelemetry.Instrumentation.AspNetCore" Version="1.22.0" />
+	<PackageVersion Include="OpenTelemetry.Instrumentation.Http" Version="1.22.0" />
+	<PackageVersion Include="OpenTelemetry.Instrumentation.Runtime" Version="1.22.0" />
+	<PackageVersion Include="Scalar.AspNetCore" Version="3.6.0" />
 	<PackageVersion Include="Swashbuckle.AspNetCore" Version="11.0.1" />
 	<PackageVersion Include="System.Security.Cryptography.Pkcs" Version="$(Net10PackageVersion)" />
   </ItemGroup>
@@ -152,8 +153,8 @@
   
   <ItemGroup>
 	<GlobalPackageReference Include="DotNet.ReproducibleBuilds" Version="2.0.5" PrivateAssets="All" />
-	<GlobalPackageReference Include="Meziantou.Analyzer" Version="3.0.357" PrivateAssets="All" />
-	<GlobalPackageReference Include="Meziantou.Polyfill" Version="1.0.176" PrivateAssets="All" />
+	<GlobalPackageReference Include="Meziantou.Analyzer" Version="3.0.363" PrivateAssets="All" />
+	<GlobalPackageReference Include="Meziantou.Polyfill" Version="1.0.177" PrivateAssets="All" />
 	<GlobalPackageReference Include="Microsoft.CodeAnalysis.BannedApiAnalyzers" Version="5.6.0" PrivateAssets="All" />
 	<GlobalPackageReference Include="MinVer" Version="8.0.0" PrivateAssets="All" />
   </ItemGroup>
