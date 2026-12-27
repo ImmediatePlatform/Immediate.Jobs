@@ -9,8 +9,6 @@ internal sealed class SingleServerHeartbeatActivity
 	private bool _running;
 	private bool _jobCompleted;
 
-	internal bool IsObserved => Volatile.Read(ref _observers) != 0;
-
 	internal void Start()
 	{
 		lock (_gate)
@@ -48,11 +46,8 @@ internal sealed class SingleServerHeartbeatActivity
 		}
 	}
 
-	internal async ValueTask<IDisposable?> BeginMonitoringAsync(CancellationToken cancellationToken)
+	internal MonitoringLease? BeginMonitoring()
 	{
-		cancellationToken.ThrowIfCancellationRequested();
-
-		Task<bool> started;
 		lock (_gate)
 		{
 			if (!_running)
@@ -64,20 +59,7 @@ internal sealed class SingleServerHeartbeatActivity
 				_changed.TrySetResult();
 			}
 
-			started = _monitoringStarted!.Task;
-		}
-
-		var lease = new MonitoringLease(this);
-		var acquired = false;
-		try
-		{
-			acquired = await started.WaitAsync(cancellationToken);
-			return acquired ? lease : null;
-		}
-		finally
-		{
-			if (!acquired)
-				lease.Dispose();
+			return new MonitoringLease(this, _monitoringStarted!.Task);
 		}
 	}
 
@@ -93,9 +75,11 @@ internal sealed class SingleServerHeartbeatActivity
 		}
 	}
 
-	private sealed class MonitoringLease(SingleServerHeartbeatActivity activity) : IDisposable
+	internal sealed class MonitoringLease(SingleServerHeartbeatActivity activity, Task<bool> started) : IDisposable
 	{
 		private SingleServerHeartbeatActivity? _activity = activity;
+
+		internal Task<bool> Started { get; } = started;
 
 		public void Dispose() => Interlocked.Exchange(ref _activity, value: null)?.EndMonitoring();
 	}

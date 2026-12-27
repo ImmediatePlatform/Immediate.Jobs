@@ -16,6 +16,7 @@ public sealed class JobSchedulingHeartbeatTests
 	private static readonly TimeSpan PollingInterval = TimeSpan.FromSeconds(1);
 	private static readonly TimeSpan ServerTimeout = TimeSpan.FromSeconds(30);
 	private static readonly TimeSpan HeartbeatInterval = TimeSpan.FromSeconds(10);
+	private static readonly TimeSpan LeaseRenewalInterval = TimeSpan.FromSeconds(20);
 
 	[Fact]
 	public async Task DefaultHeartbeatsContinueWithoutDemand()
@@ -50,17 +51,7 @@ public sealed class JobSchedulingHeartbeatTests
 		Assert.True(harness.Scheduler.IsHealthy());
 		Assert.False(harness.Heartbeats.TryRead(out _));
 
-		var handle = JobHandle.FromString(JobName);
-		var now = clock.GetUtcNow();
-		await harness.Storage.EnqueueAsync(new()
-		{
-			JobHandle = handle,
-			JobName = JobName,
-			Payload = "{}",
-			State = JobState.Pending,
-			CreatedAt = now,
-			DueAt = now,
-		}, token);
+		var handle = await harness.EnqueueProbeAsync(token);
 		clock.Advance(PollingInterval);
 
 		var active = await harness.Heartbeats.ReadAsync(token);
@@ -88,6 +79,69 @@ public sealed class JobSchedulingHeartbeatTests
 		await clock.WaitForPollTimerAsync(token);
 		await harness.Scheduler.StopAsync(token);
 		Assert.False(harness.Heartbeats.TryRead(out _));
+	}
+
+	[Fact]
+	public async Task StalledFinalHeartbeatMakesOnDemandSchedulerUnhealthyUntilItReturnsToIdle()
+	{
+		using var deadline = CreateDeadline();
+		var token = deadline.Token;
+		await using var harness = new HeartbeatHarness(onDemand: true);
+		var clock = harness.Clock;
+		await harness.Scheduler.StartAsync(token);
+		await clock.WaitForPollTimerAsync(token);
+		await harness.EnqueueProbeAsync(token);
+		clock.Advance(PollingInterval);
+		Assert.Equal(1, (await harness.Heartbeats.ReadAsync(token)).ActiveWorkers);
+
+		var finalWrite = harness.DurableStorage.PauseNextIdleHeartbeat();
+		harness.Execution.Release.TrySetResult();
+		await finalWrite.Reached.Task.WaitAsync(token);
+		Assert.True(harness.Scheduler.IsHealthy());
+		clock.Advance(ServerTimeout + HeartbeatInterval);
+		Assert.False(harness.Scheduler.IsHealthy());
+
+		finalWrite.Resume.TrySetResult();
+		Assert.Equal(0, (await harness.Heartbeats.ReadAsync(token)).ActiveWorkers);
+		while (!harness.Scheduler.IsHealthy())
+		{
+			token.ThrowIfCancellationRequested();
+			await Task.Yield();
+		}
+	}
+
+	[Fact]
+	public async Task MonitoringWakeRemainsHealthyBeforeFirstHeartbeatAttempt()
+	{
+		using var deadline = CreateDeadline();
+		var token = deadline.Token;
+		await using var harness = new HeartbeatHarness(onDemand: true);
+		var clock = harness.Clock;
+		await harness.Scheduler.StartAsync(token);
+		await clock.WaitForPollTimerAsync(token);
+		clock.Advance(ServerTimeout + HeartbeatInterval);
+		await clock.WaitForPollTimerAsync(token);
+		await clock.WaitForLeaseRenewalTimerAsync(token);
+		Assert.True(harness.Scheduler.IsHealthy());
+
+		// The polling and lease loops are waiting for fake time to advance, so only the heartbeat reads the clock.
+		var firstTimestamp = clock.PauseNextUtcRead(token);
+		var monitoring = harness.Monitor.BeginMonitoringAsync(token).AsTask();
+		bool healthyBeforeAttempt;
+		try
+		{
+			await firstTimestamp.Reached.Task.WaitAsync(token);
+			Assert.False(monitoring.IsCompleted);
+			healthyBeforeAttempt = harness.Scheduler.IsHealthy();
+		}
+		finally
+		{
+			firstTimestamp.Resume.TrySetResult();
+		}
+
+		using var interest = await monitoring;
+		Assert.NotNull(interest);
+		Assert.True(healthyBeforeAttempt);
 	}
 
 	[Fact]
@@ -127,6 +181,37 @@ public sealed class JobSchedulingHeartbeatTests
 			Assert.Equal(disposedAt, last.LastHeartbeat);
 	}
 
+	[Fact]
+	public async Task SequentialMonitoringLeasesReuseRecentHeartbeat()
+	{
+		using var deadline = CreateDeadline();
+		var token = deadline.Token;
+		await using var harness = new HeartbeatHarness(onDemand: true);
+		var clock = harness.Clock;
+		await harness.Scheduler.StartAsync(token);
+
+		DateTimeOffset initialHeartbeat;
+		using (var first = await harness.Monitor.BeginMonitoringAsync(token))
+		{
+			Assert.NotNull(first);
+			initialHeartbeat = (await harness.Heartbeats.ReadAsync(token)).LastHeartbeat;
+			var snapshot = await harness.Monitor.GetSnapshotAsync(token);
+			Assert.Equal(initialHeartbeat, Assert.Single(snapshot.Servers).LastHeartbeat);
+			await clock.WaitForHeartbeatTimerAsync(token);
+		}
+
+		using var reopened = await harness.Monitor.BeginMonitoringAsync(token);
+		Assert.NotNull(reopened);
+		var reopenedSnapshot = await harness.Monitor.GetSnapshotAsync(token);
+		Assert.Equal(initialHeartbeat, Assert.Single(reopenedSnapshot.Servers).LastHeartbeat);
+		Assert.False(harness.Heartbeats.TryRead(out _));
+		await clock.WaitForHeartbeatTimerAsync(token);
+		clock.Advance(HeartbeatInterval);
+
+		var next = await harness.Heartbeats.ReadAsync(token);
+		Assert.Equal(initialHeartbeat + HeartbeatInterval, next.LastHeartbeat);
+	}
+
 	private static CancellationTokenSource CreateDeadline()
 	{
 		var deadline = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
@@ -163,18 +248,36 @@ public sealed class JobSchedulingHeartbeatTests
 					options.WorkerCount = 1;
 					options.PollingInterval = PollingInterval;
 					options.ServerTimeout = ServerTimeout;
+					options.LeaseDuration = LeaseRenewalInterval * 3;
 				});
 			_provider = services.BuildServiceProvider();
 			Scheduler = _provider.GetRequiredService<JobSchedulingService>();
-			Heartbeats = _provider.GetRequiredService<HeartbeatStorage>().Heartbeats;
+			DurableStorage = _provider.GetRequiredService<HeartbeatStorage>();
 		}
 
 		public SchedulerClock Clock { get; } = new();
 		public BlockingExecution Execution { get; } = new();
 		public JobSchedulingService Scheduler { get; }
-		public ChannelReader<JobServerSnapshot> Heartbeats { get; }
+		public HeartbeatStorage DurableStorage { get; }
+		public ChannelReader<JobServerSnapshot> Heartbeats => DurableStorage.Heartbeats;
 		public IJobStorage Storage => _provider.GetRequiredService<IJobStorage>();
 		public JobMonitor Monitor => _provider.GetRequiredService<JobMonitor>();
+
+		public async ValueTask<JobHandle> EnqueueProbeAsync(CancellationToken cancellationToken)
+		{
+			var handle = JobHandle.FromString(JobName);
+			var now = Clock.GetUtcNow();
+			await Storage.EnqueueAsync(new()
+			{
+				JobHandle = handle,
+				JobName = JobName,
+				Payload = "{}",
+				State = JobState.Pending,
+				CreatedAt = now,
+				DueAt = now,
+			}, cancellationToken);
+			return handle;
+		}
 
 		public async ValueTask DisposeAsync()
 		{
@@ -196,14 +299,34 @@ public sealed class JobSchedulingHeartbeatTests
 	private sealed class HeartbeatStorage(TimeProvider timeProvider) : CapturingJobStorage(timeProvider)
 	{
 		private readonly Channel<JobServerSnapshot> _heartbeats = Channel.CreateUnbounded<JobServerSnapshot>();
+		private Pause? _idleHeartbeatPause;
 
 		public ChannelReader<JobServerSnapshot> Heartbeats => _heartbeats.Reader;
 
+		public Pause PauseNextIdleHeartbeat()
+		{
+			var pause = new Pause();
+			Volatile.Write(ref _idleHeartbeatPause, pause);
+			return pause;
+		}
+
 		public override async ValueTask HeartbeatAsync(JobServerSnapshot server, CancellationToken cancellationToken = default)
 		{
+			if (server.ActiveWorkers == 0 && Interlocked.Exchange(ref _idleHeartbeatPause, value: null) is { } pause)
+			{
+				pause.Reached.TrySetResult();
+				await pause.Resume.Task.WaitAsync(cancellationToken);
+			}
+
 			await base.HeartbeatAsync(server, cancellationToken);
 			_heartbeats.Writer.TryWrite(server);
 		}
+	}
+
+	private sealed class Pause
+	{
+		public TaskCompletionSource Reached { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+		public TaskCompletionSource Resume { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 	}
 
 	private sealed class SchedulerClock : TimeProvider
@@ -211,23 +334,44 @@ public sealed class JobSchedulingHeartbeatTests
 		private readonly FakeTimeProvider _clock = new(DateTimeOffset.UnixEpoch);
 		private readonly Channel<DateTimeOffset> _pollTimers = Channel.CreateUnbounded<DateTimeOffset>();
 		private readonly Channel<DateTimeOffset> _heartbeatTimers = Channel.CreateUnbounded<DateTimeOffset>();
+		private readonly Channel<DateTimeOffset> _leaseRenewalTimers = Channel.CreateUnbounded<DateTimeOffset>();
+		private Action? _beforeUtcRead;
 
-		public override DateTimeOffset GetUtcNow() => _clock.GetUtcNow();
+		public override DateTimeOffset GetUtcNow()
+		{
+			Interlocked.Exchange(ref _beforeUtcRead, value: null)?.Invoke();
+			return _clock.GetUtcNow();
+		}
+
 		public override long GetTimestamp() => _clock.GetTimestamp();
 		public override long TimestampFrequency => _clock.TimestampFrequency;
 
 		public void Advance(TimeSpan interval) => _clock.Advance(interval);
 		public Task WaitForPollTimerAsync(CancellationToken token) => WaitForTimerAsync(_pollTimers.Reader, token);
 		public Task WaitForHeartbeatTimerAsync(CancellationToken token) => WaitForTimerAsync(_heartbeatTimers.Reader, token);
+		public Task WaitForLeaseRenewalTimerAsync(CancellationToken token) => WaitForTimerAsync(_leaseRenewalTimers.Reader, token);
+
+		public Pause PauseNextUtcRead(CancellationToken cancellationToken)
+		{
+			var pause = new Pause();
+			Volatile.Write(ref _beforeUtcRead, () =>
+			{
+				pause.Reached.TrySetResult();
+				pause.Resume.Task.Wait(cancellationToken);
+			});
+			return pause;
+		}
 
 		public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
 		{
-			var now = GetUtcNow();
+			var now = _clock.GetUtcNow();
 			var timer = _clock.CreateTimer(callback, state, dueTime, period);
 			if (dueTime == PollingInterval)
 				_pollTimers.Writer.TryWrite(now);
 			else if (dueTime == HeartbeatInterval)
 				_heartbeatTimers.Writer.TryWrite(now);
+			else if (dueTime == LeaseRenewalInterval)
+				_leaseRenewalTimers.Writer.TryWrite(now);
 			return timer;
 		}
 

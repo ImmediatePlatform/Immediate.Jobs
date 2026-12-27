@@ -5,6 +5,8 @@ namespace Immediate.Jobs.Shared.Internals;
 
 public sealed partial class JobSchedulingService
 {
+	private const long PausedHeartbeatTicks = -2;
+
 	private JobWorkerSnapshot[] _workers;
 	private JobWorkerSnapshot[] _inactiveWorkers;
 	private readonly Lock _loopGate = new();
@@ -29,10 +31,11 @@ public sealed partial class JobSchedulingService
 		if (Volatile.Read(ref _startedAtTicks) < 0)
 			return false;
 
-		if (_heartbeatActivity is { IsObserved: false } && Volatile.Read(ref _activeWorkers) == 0)
+		var ticks = Volatile.Read(ref _lastHeartbeatTicks);
+		if (ticks == PausedHeartbeatTicks)
 			return ExecuteTask is { IsCompleted: false };
 
-		return Volatile.Read(ref _lastHeartbeatTicks) is var ticks and >= 0
+		return ticks >= 0
 			&& _timeProvider.GetUtcNow() - new DateTimeOffset(ticks, TimeSpan.Zero) <= _options.ServerTimeout;
 	}
 
@@ -69,6 +72,9 @@ public sealed partial class JobSchedulingService
 
 	private void MarkStarted(DateTimeOffset timestamp)
 	{
+		if (_heartbeatActivity is not null)
+			Volatile.Write(ref _lastHeartbeatTicks, PausedHeartbeatTicks);
+
 		Volatile.Write(ref _startedAtTicks, timestamp.UtcTicks);
 	}
 

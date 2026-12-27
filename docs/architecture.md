@@ -91,10 +91,11 @@ Selected through `ConfigureStorage(...)`:
 | `UseDistributed()` | the durable provider directly | Several scheduler processes coordinating through the database or Redis. |
 
 Use `UseSingleServer(heartbeatWhenIdle: false)` to publish server snapshots on demand. Heartbeats resume
-when a job starts or the dashboard in the scheduler process opens a monitoring session. The scheduler
-publishes a final idle snapshot when the last job finishes. Periodic heartbeats stop when all workers
-are idle and all dashboard sessions have closed. Job lease renewal and recovery of interrupted jobs at
-startup follow the same rules in both modes.
+when a job starts or the dashboard in the scheduler process opens a monitoring session. Dashboard sessions
+share the heartbeat interval. The scheduler attempts a final idle snapshot when the last job finishes. If that
+write fails, the previous snapshot expires on its usual schedule. Periodic heartbeats stop when all workers are
+idle and all dashboard sessions have closed. Job lease renewal and recovery of interrupted jobs at startup
+follow the same rules in both modes.
 
 Keep the default `UseSingleServer()` heartbeat schedule for a dashboard that reads storage from a
 separate process. Such a dashboard can read persisted server snapshots until they expire, and it cannot
