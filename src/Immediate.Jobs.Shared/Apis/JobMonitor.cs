@@ -32,10 +32,13 @@ public sealed class JobMonitor(
 	/// 	A lease to dispose when monitoring ends, or <see langword="null" /> when the host has no running
 	/// 	scheduler with on-demand heartbeats.
 	/// </returns>
-	public ValueTask<IDisposable?> BeginMonitoringAsync(CancellationToken cancellationToken = default) =>
-		storage is SingleServerJobStorage { HeartbeatActivity: { } activity }
-			? activity.BeginMonitoringAsync(cancellationToken)
-			: ValueTask.FromResult<IDisposable?>(null);
+	public async ValueTask<IDisposable?> BeginMonitoringAsync(CancellationToken cancellationToken = default)
+	{
+		await TaskScheduler.Yield();
+		return storage is SingleServerJobStorage { HeartbeatActivity: { } activity }
+			? await activity.BeginMonitoringAsync(cancellationToken)
+			: null;
+	}
 
 	/// <summary>
 	/// 	Gets the aggregate monitoring snapshot.

@@ -31,8 +31,11 @@ public sealed class DashboardHeartbeatTests
 				heartbeatWhenIdle: false
 			))
 			.AddImmediateJobsDashboard()
-			.ConfigureDashboard(options => options.RequestAuthorizer = context =>
-				ValueTask.FromResult(context.Request.Headers["X-Dashboard-Access"] == "allowed"));
+			.ConfigureDashboard(options => options.RequestAuthorizer = async context =>
+			{
+				await Task.Yield();
+				return context.Request.Headers["X-Dashboard-Access"] == "allowed";
+			});
 
 		await using var app = builder.Build();
 		app.MapImmediateJobsDashboard();
