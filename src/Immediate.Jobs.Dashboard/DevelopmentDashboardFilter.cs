@@ -7,11 +7,11 @@ namespace Immediate.Jobs.Dashboard;
 
 internal sealed class DevelopmentDashboardFilter : IEndpointFilter
 {
-	public ValueTask<object?> InvokeAsync(EndpointFilterInvocationContext context, EndpointFilterDelegate next)
+	public async ValueTask<object?> InvokeAsync(EndpointFilterInvocationContext context, EndpointFilterDelegate next)
 	{
 		var environment = context.HttpContext.RequestServices.GetService<IWebHostEnvironment>();
 		return environment?.IsDevelopment() is true
-			? next(context)
-			: ValueTask.FromResult<object?>(Results.StatusCode(StatusCodes.Status403Forbidden));
+			? await next(context)
+			: Results.StatusCode(StatusCodes.Status403Forbidden);
 	}
 }

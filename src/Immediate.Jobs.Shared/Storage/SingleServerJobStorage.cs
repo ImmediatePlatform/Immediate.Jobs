@@ -1,5 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
 using Immediate.Jobs.Shared.Apis;
+using Immediate.Jobs.Shared.Internals;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -18,13 +19,17 @@ namespace Immediate.Jobs.Shared.Storage;
 /// <param name="logger">
 /// 	The logger used to record single-server storage operations.
 /// </param>
+/// <param name="heartbeatWhenIdle">
+/// 	Whether the scheduler publishes heartbeats without worker or monitoring activity.
+/// </param>
 /// <remarks>
 /// 	The wrapper takes ownership of <paramref name="durableStorage"/> and disposes it with the primary store.
 /// </remarks>
 internal sealed partial class SingleServerJobStorage(
 	IJobStorage durableStorage,
 	TimeProvider timeProvider,
-	ILogger<SingleServerJobStorage>? logger
+	ILogger<SingleServerJobStorage>? logger,
+	bool heartbeatWhenIdle
 ) :
 	IJobStorage,
 	IJobGraphStorage,
@@ -57,6 +62,7 @@ internal sealed partial class SingleServerJobStorage(
 		};
 
 	private IJobGraphStorage JobGraphStorage => (IJobGraphStorage)DurableStorage;
+	internal SingleServerHeartbeatActivity? HeartbeatActivity { get; } = heartbeatWhenIdle ? null : new();
 
 	/// <inheritdoc />
 	public async ValueTask HeartbeatAsync(JobServerSnapshot server, CancellationToken cancellationToken = default)

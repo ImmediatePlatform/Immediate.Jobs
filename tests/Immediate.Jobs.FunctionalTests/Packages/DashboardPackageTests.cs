@@ -452,10 +452,11 @@ public sealed class DashboardPackageTests
 				o.AuthorizationPolicy = "operations";
 				if (authorizerAllows is { } allow)
 				{
-					o.RequestAuthorizer = _ =>
+					o.RequestAuthorizer = async _ =>
 					{
+						await Task.Yield();
 						authorizationCalls++;
-						return ValueTask.FromResult(allow);
+						return allow;
 					};
 				}
 			});

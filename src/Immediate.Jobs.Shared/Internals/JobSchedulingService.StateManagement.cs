@@ -5,6 +5,8 @@ namespace Immediate.Jobs.Shared.Internals;
 
 public sealed partial class JobSchedulingService
 {
+	private const long PausedHeartbeatTicks = -2;
+
 	private JobWorkerSnapshot[] _workers;
 	private JobWorkerSnapshot[] _inactiveWorkers;
 	private readonly Lock _loopGate = new();
@@ -19,15 +21,21 @@ public sealed partial class JobSchedulingService
 	/// </summary>
 	/// <returns>
 	///	    <see langword="true" /> if the scheduler is disabled or if the scheduler has started and has a recent
-	///	    heartbeat; <see langword="false"/> otherwise.
+	///	    heartbeat, or if an on-demand scheduler is running and idle; <see langword="false"/> otherwise.
 	/// </returns>
 	public bool IsHealthy()
 	{
 		if (!_options.IsJobSchedulingServiceEnabled)
 			return true;
 
-		return _startedAtTicks >= 0
-			&& Volatile.Read(ref _lastHeartbeatTicks) is var ticks and >= 0
+		if (Volatile.Read(ref _startedAtTicks) < 0)
+			return false;
+
+		var ticks = Volatile.Read(ref _lastHeartbeatTicks);
+		if (ticks == PausedHeartbeatTicks)
+			return ExecuteTask is { IsCompleted: false };
+
+		return ticks >= 0
 			&& _timeProvider.GetUtcNow() - new DateTimeOffset(ticks, TimeSpan.Zero) <= _options.ServerTimeout;
 	}
 
@@ -36,7 +44,7 @@ public sealed partial class JobSchedulingService
 	///		is slightly inconsistent. This is an acceptable choice to allow improved performance
 	///		of this method and to reduce potential contention from writers.
 	/// </remarks>
-	private JobServerSnapshot TriggerHeartbeat(DateTimeOffset timestamp)
+	private JobServerSnapshot TriggerHeartbeat(DateTimeOffset timestamp, int activeWorkers)
 	{
 		Volatile.Write(ref _lastHeartbeatTicks, timestamp.UtcTicks);
 
@@ -45,7 +53,7 @@ public sealed partial class JobSchedulingService
 			WorkerId = _workerId,
 			Tags = _serverTags,
 			LastHeartbeat = timestamp,
-			ActiveWorkers = _activeWorkers,
+			ActiveWorkers = activeWorkers,
 			MaxWorkers = _options.WorkerCount,
 			ServerTimeout = _options.ServerTimeout,
 			Workers = [.. _workers],
@@ -64,7 +72,10 @@ public sealed partial class JobSchedulingService
 
 	private void MarkStarted(DateTimeOffset timestamp)
 	{
-		_startedAtTicks = timestamp.UtcTicks;
+		if (_heartbeatActivity is not null)
+			Volatile.Write(ref _lastHeartbeatTicks, PausedHeartbeatTicks);
+
+		Volatile.Write(ref _startedAtTicks, timestamp.UtcTicks);
 	}
 
 	private void StartExecution(int workerId, JobRecord record, DateTimeOffset startedAt)
@@ -80,13 +91,15 @@ public sealed partial class JobSchedulingService
 			}
 		);
 
-		Interlocked.Increment(ref _activeWorkers);
+		if (Interlocked.Increment(ref _activeWorkers) == 1)
+			_heartbeatActivity?.NotifyWorkerTransition(jobCompleted: false);
 	}
 
 	private void FinishExecution(int workerId)
 	{
 		Volatile.Write(ref _workers[workerId], _inactiveWorkers[workerId]);
-		Interlocked.Decrement(ref _activeWorkers);
+		if (Interlocked.Decrement(ref _activeWorkers) == 0)
+			_heartbeatActivity?.NotifyWorkerTransition(jobCompleted: true);
 	}
 
 	private void StartAcquisition(DateTimeOffset timestamp)

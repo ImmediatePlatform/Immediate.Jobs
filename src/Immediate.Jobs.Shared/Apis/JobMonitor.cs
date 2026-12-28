@@ -1,4 +1,5 @@
 using Immediate.Jobs.Shared.Interfaces;
+using Immediate.Jobs.Shared.Internals;
 using Immediate.Jobs.Shared.Storage;
 using Immediate.Validations.Shared;
 
@@ -11,7 +12,7 @@ namespace Immediate.Jobs.Shared.Apis;
 /// 	The storage provider queried for job and batch status.
 /// </param>
 /// <param name="timeProvider">
-/// 	The clock used when triggering recurring jobs.
+/// 	The clock used for monitoring waits and triggering recurring jobs.
 /// </param>
 /// <param name="idGenerator">
 /// 	The identifier generator used when triggering recurring jobs.
@@ -22,6 +23,60 @@ public sealed class JobMonitor(
 	IIdGenerator idGenerator
 )
 {
+	private static readonly TimeSpan FirstHeartbeatWait = TimeSpan.FromSeconds(1);
+
+	/// <summary>
+	/// 	Keeps the local single-server scheduler's on-demand heartbeat active without waiting for a snapshot.
+	/// </summary>
+	/// <returns>
+	/// 	A lease to dispose when monitoring ends, or <see langword="null" /> when the host has no running
+	/// 	scheduler with on-demand heartbeats.
+	/// </returns>
+	public IDisposable? BeginHeartbeatMonitoring() => AcquireMonitoring();
+
+	/// <summary>
+	/// 	Keeps the local single-server scheduler's on-demand heartbeat active and waits up to one second for a heartbeat attempt.
+	/// </summary>
+	/// <param name="cancellationToken">
+	/// 	Cancels waiting for the first heartbeat attempt.
+	/// </param>
+	/// <returns>
+	/// 	A lease to dispose when monitoring ends, or <see langword="null" /> when the host has no running
+	/// 	scheduler with on-demand heartbeats.
+	/// </returns>
+	public async ValueTask<IDisposable?> BeginMonitoringAsync(CancellationToken cancellationToken = default)
+	{
+		await TaskScheduler.Yield();
+		cancellationToken.ThrowIfCancellationRequested();
+
+		SingleServerHeartbeatActivity.MonitoringLease? lease = null;
+		try
+		{
+			lease = AcquireMonitoring();
+			if (lease is null)
+				return null;
+
+			try
+			{
+				if (!await lease.Started.WaitAsync(FirstHeartbeatWait, timeProvider, cancellationToken))
+					return null;
+			}
+			catch (TimeoutException)
+			{
+				// A stalled write must not delay reads. Keep observing until the caller ends the session.
+				cancellationToken.ThrowIfCancellationRequested();
+			}
+
+			var result = lease;
+			lease = null;
+			return result;
+		}
+		finally
+		{
+			lease?.Dispose();
+		}
+	}
+
 	/// <summary>
 	/// 	Gets the aggregate monitoring snapshot.
 	/// </summary>
@@ -408,4 +463,7 @@ public sealed class JobMonitor(
 			.FirstOrDefault(definition => string.Equals(definition.Name, status.JobName, StringComparison.OrdinalIgnoreCase));
 		return definition is not null ? status with { MaxAttempts = definition.MaxAttempts } : status;
 	}
+
+	private SingleServerHeartbeatActivity.MonitoringLease? AcquireMonitoring() =>
+		(storage as SingleServerJobStorage)?.HeartbeatActivity?.BeginMonitoring();
 }

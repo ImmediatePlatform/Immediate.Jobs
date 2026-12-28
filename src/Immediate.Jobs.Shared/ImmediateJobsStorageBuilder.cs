@@ -56,6 +56,17 @@ public interface IImmediateJobsStorageBuilder
 	IImmediateJobsStorageBuilder UseSingleServer();
 
 	/// <summary>
+	/// 	Selects memory-primary, durable-replica operation for one scheduler server.
+	/// </summary>
+	/// <param name="heartbeatWhenIdle">
+	/// 	Whether to persist periodic heartbeats while no jobs are running and the local dashboard is closed.
+	/// </param>
+	/// <returns>
+	/// 	The supplied builder.
+	/// </returns>
+	IImmediateJobsStorageBuilder UseSingleServer(bool heartbeatWhenIdle);
+
+	/// <summary>
 	/// 	Selects memory-primary operation with the supplied durable replica.
 	/// </summary>
 	/// <param name="durableStorageFactory">
@@ -65,6 +76,20 @@ public interface IImmediateJobsStorageBuilder
 	/// 	The supplied builder.
 	/// </returns>
 	IImmediateJobsStorageBuilder UseSingleServer(Func<IServiceProvider, IJobStorage> durableStorageFactory);
+
+	/// <summary>
+	/// 	Selects memory-primary operation with the supplied durable replica.
+	/// </summary>
+	/// <param name="durableStorageFactory">
+	/// 	The factory that creates the durable storage replica.
+	/// </param>
+	/// <param name="heartbeatWhenIdle">
+	/// 	Whether to persist periodic heartbeats while no jobs are running and the local dashboard is closed.
+	/// </param>
+	/// <returns>
+	/// 	The supplied builder.
+	/// </returns>
+	IImmediateJobsStorageBuilder UseSingleServer(Func<IServiceProvider, IJobStorage> durableStorageFactory, bool heartbeatWhenIdle);
 
 	/// <summary>
 	/// 	Selects durable-storage-primary operation for multiple scheduler servers.
@@ -98,6 +123,7 @@ internal sealed class ImmediateJobsStorageBuilder : IImmediateJobsStorageBuilder
 
 	private JobStorageMode _storageMode;
 	private Func<IServiceProvider, IJobStorage>? _factory;
+	private bool _heartbeatWhenIdle = true;
 
 	internal ImmediateJobsStorageBuilder(IServiceCollection services)
 	{
@@ -144,20 +170,25 @@ internal sealed class ImmediateJobsStorageBuilder : IImmediateJobsStorageBuilder
 		return this;
 	}
 
-	public IImmediateJobsStorageBuilder UseSingleServer()
+	public IImmediateJobsStorageBuilder UseSingleServer() => UseSingleServer(heartbeatWhenIdle: true);
+
+	public IImmediateJobsStorageBuilder UseSingleServer(bool heartbeatWhenIdle)
 	{
 		if (_storageMode is not (JobStorageMode.None or JobStorageMode.SingleServer))
 			ImmediateJobException.Throw("Cannot select single-server operation mode when other job storage options have been selected.");
 
 		_storageMode = JobStorageMode.SingleServer;
+		_heartbeatWhenIdle = heartbeatWhenIdle;
 		return this;
 	}
 
-	public IImmediateJobsStorageBuilder UseSingleServer(Func<IServiceProvider, IJobStorage> durableStorageFactory)
+	public IImmediateJobsStorageBuilder UseSingleServer(Func<IServiceProvider, IJobStorage> durableStorageFactory) =>
+		UseSingleServer(durableStorageFactory, heartbeatWhenIdle: true);
+
+	public IImmediateJobsStorageBuilder UseSingleServer(Func<IServiceProvider, IJobStorage> durableStorageFactory, bool heartbeatWhenIdle)
 	{
 		UseStorage(durableStorageFactory);
-		UseSingleServer();
-		return this;
+		return UseSingleServer(heartbeatWhenIdle);
 	}
 
 	public IImmediateJobsStorageBuilder UseDistributed()
@@ -204,7 +235,8 @@ internal sealed class ImmediateJobsStorageBuilder : IImmediateJobsStorageBuilder
 						sp => new SingleServerJobStorage(
 							_factory(sp),
 							sp.GetRequiredService<TimeProvider>(),
-							sp.GetRequiredService<ILogger<SingleServerJobStorage>>()
+							sp.GetRequiredService<ILogger<SingleServerJobStorage>>(),
+							_heartbeatWhenIdle
 						)
 					)
 				);
